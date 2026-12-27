@@ -22,7 +22,7 @@ import kotlin.math.hypot
 /**
  * Composable wrapper around OpenGL ES 3.0 GLSurfaceView with:
  * - MSAA 2x/4x fallback EGL config chooser
- * - Dynamic resolution scaling (65%-100%)
+ * - Dynamic internal FBO resolution scaling (60%-100%) without resizing the SurfaceView buffer
  * - Automatic lifecycle pause/resume to prevent overheating and battery drain
  * - Direct swipe gesture callback for batting controls
  */
@@ -75,14 +75,13 @@ fun CricketGlSurface(
                 glViewRef = it
             }
         },
-        update = { view ->
+        update = { _ ->
             renderer.matchState = matchState
             renderer.graphicsSettings = graphicsSettings
             renderer.previewPlayer = previewPlayer
             renderer.previewTeamPrimaryHex = previewTeamPrimaryHex
             renderer.previewTeamSecondaryHex = previewTeamSecondaryHex
             renderer.previewTurntableAngle = previewTurntableAngle
-            view.updateResolutionScale(graphicsSettings.resolutionScale)
         }
     )
 }
@@ -98,7 +97,6 @@ private class CricketTouchGlView(
 
     private var downX = 0f
     private var downY = 0f
-    private var lastScale = -1f
 
     init {
         setEGLContextClientVersion(3)
@@ -110,21 +108,6 @@ private class CricketTouchGlView(
         preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = RENDERMODE_CONTINUOUSLY
-    }
-
-    fun updateResolutionScale(scale: Float) {
-        val clamped = scale.coerceIn(0.60f, 1.0f)
-        if (kotlin.math.abs(clamped - lastScale) < 0.02f) return
-        val w = width
-        val h = height
-        if (w > 0 && h > 0) {
-            lastScale = clamped
-            if (clamped >= 0.99f) {
-                holder.setSizeFromLayout()
-            } else {
-                holder.setFixedSize((w * clamped).toInt().coerceAtLeast(320), (h * clamped).toInt().coerceAtLeast(240))
-            }
-        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

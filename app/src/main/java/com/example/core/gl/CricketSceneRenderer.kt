@@ -57,6 +57,15 @@ class CricketSceneRenderer(
     private var texAdBoard = 0
     private var loadedTexQuality = 0
 
+    // Offscreen FBO for internal resolution scaling without resizing SurfaceView buffers
+    private var surfaceWidth = 0
+    private var surfaceHeight = 0
+    private var fboId = 0
+    private var fboColorTex = 0
+    private var fboDepthRbo = 0
+    private var fboWidth = 0
+    private var fboHeight = 0
+
     // Uniform handles
     private var uMVP = 0; private var uModel = 0; private var uTex = 0; private var uUseTex = 0
     private var uColor = 0; private var uCamPos = 0; private var uLightDir = 0; private var uLightCol = 0
@@ -91,6 +100,15 @@ class CricketSceneRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+
+        // Reset GL object handles whenever a new EGL context is created
+        fboId = 0
+        fboColorTex = 0
+        fboDepthRbo = 0
+        fboWidth = 0
+        fboHeight = 0
+        texGrass = 0
+        loadedTexQuality = 0
 
         mainProgram = GlShaders.compileProgram(GlShaders.MAIN_VERTEX, GlShaders.MAIN_FRAGMENT)
         skyProgram = GlShaders.compileProgram(GlShaders.SKY_VERTEX, GlShaders.SKY_FRAGMENT)
@@ -147,9 +165,101 @@ class CricketSceneRenderer(
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        surfaceWidth = width
+        surfaceHeight = height
         GLES30.glViewport(0, 0, width, height)
         val aspect = width.toFloat() / height.coerceAtLeast(1).toFloat()
         Matrix.perspectiveM(projMatrix, 0, if (isCustomizationPreview) 36f else 46f, aspect, 0.2f, 340f)
+    }
+
+    private fun ensureScaleFbo(scale: Float): Boolean {
+        val clamped = scale.coerceIn(0.60f, 1.0f)
+        if (surfaceWidth <= 0 || surfaceHeight <= 0 || clamped >= 0.99f) {
+            releaseScaleFbo()
+            return false
+        }
+        val minW = 320.coerceAtMost(surfaceWidth)
+        val minH = 240.coerceAtMost(surfaceHeight)
+        val targetW = (surfaceWidth * clamped).toInt().coerceIn(minW, surfaceWidth)
+        val targetH = (surfaceHeight * clamped).toInt().coerceIn(minH, surfaceHeight)
+        if (targetW >= surfaceWidth && targetH >= surfaceHeight) {
+            releaseScaleFbo()
+            return false
+        }
+        if (fboId != 0 && fboWidth == targetW && fboHeight == targetH) {
+            return true
+        }
+
+        releaseScaleFbo()
+
+        val texIds = IntArray(1)
+        GLES30.glGenTextures(1, texIds, 0)
+        val tex = texIds[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8,
+            targetW, targetH, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, null
+        )
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+
+        val rboIds = IntArray(1)
+        GLES30.glGenRenderbuffers(1, rboIds, 0)
+        val rbo = rboIds[0]
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, rbo)
+        GLES30.glRenderbufferStorage(GLES30.GL_RENDERBUFFER, GLES30.GL_DEPTH_COMPONENT16, targetW, targetH)
+        GLES30.glBindRenderbuffer(GLES30.GL_RENDERBUFFER, 0)
+
+        val fboIds = IntArray(1)
+        GLES30.glGenFramebuffers(1, fboIds, 0)
+        val fbo = fboIds[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D, tex, 0
+        )
+        GLES30.glFramebufferRenderbuffer(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT,
+            GLES30.GL_RENDERBUFFER, rbo
+        )
+
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            GLES30.glDeleteFramebuffers(1, fboIds, 0)
+            GLES30.glDeleteRenderbuffers(1, rboIds, 0)
+            GLES30.glDeleteTextures(1, texIds, 0)
+            return false
+        }
+
+        fboId = fbo
+        fboColorTex = tex
+        fboDepthRbo = rbo
+        fboWidth = targetW
+        fboHeight = targetH
+        return true
+    }
+
+    private fun releaseScaleFbo() {
+        if (fboId != 0) {
+            GLES30.glDeleteFramebuffers(1, intArrayOf(fboId), 0)
+            fboId = 0
+        }
+        if (fboDepthRbo != 0) {
+            GLES30.glDeleteRenderbuffers(1, intArrayOf(fboDepthRbo), 0)
+            fboDepthRbo = 0
+        }
+        if (fboColorTex != 0) {
+            GLES30.glDeleteTextures(1, intArrayOf(fboColorTex), 0)
+            fboColorTex = 0
+        }
+        fboWidth = 0
+        fboHeight = 0
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -173,6 +283,15 @@ class CricketSceneRenderer(
             }
         }
 
+        val useFbo = ensureScaleFbo(gfx.resolutionScale)
+        if (useFbo) {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fboId)
+            GLES30.glViewport(0, 0, fboWidth, fboHeight)
+        } else {
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        }
+
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         val camPos = setupCamera(state)
@@ -186,13 +305,25 @@ class CricketSceneRenderer(
 
         if (isCustomizationPreview) {
             drawCustomizationStage()
-            return
+        } else {
+            drawStadiumEnvironment(state, gfx, timeOfDay)
+            drawStumpsAndBails(state)
+            drawPlayers(state, gfx)
+            drawBallAndEffects(state, gfx)
         }
 
-        drawStadiumEnvironment(state, gfx, timeOfDay)
-        drawStumpsAndBails(state)
-        drawPlayers(state, gfx)
-        drawBallAndEffects(state, gfx)
+        if (useFbo) {
+            GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, fboId)
+            GLES30.glBindFramebuffer(GLES30.GL_DRAW_FRAMEBUFFER, 0)
+            GLES30.glBlitFramebuffer(
+                0, 0, fboWidth, fboHeight,
+                0, 0, surfaceWidth, surfaceHeight,
+                GLES30.GL_COLOR_BUFFER_BIT,
+                GLES30.GL_LINEAR
+            )
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+            GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        }
     }
 
     private fun setupCamera(state: MatchState?): Vec3 {
