@@ -59,10 +59,6 @@ jobs:
             "build-tools;37.0.0" \
             "platforms;android-37"
 
-          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
-            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
-          fi
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -89,7 +85,12 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: >
+          ./gradlew :app:assembleDebug
+          --no-daemon
+          --stacktrace
+          -Dorg.gradle.jvmargs=-Xmx3g
+          -Dorg.gradle.workers.max=2
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
