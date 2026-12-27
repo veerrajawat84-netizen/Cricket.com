@@ -1,0 +1,79 @@
+{
+  "entities": {
+    "UserCloudProfile": {
+      "title": "UserCloudProfile",
+      "description": "Cloud-synced player career stats and preferences owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "playerName": { "type": "string", "description": "Custom career player name" },
+        "careerRuns": { "type": "integer", "description": "Total career runs scored" },
+        "careerWickets": { "type": "integer", "description": "Total career wickets taken" },
+        "matchesPlayed": { "type": "integer", "description": "Total matches played" },
+        "playerLevel": { "type": "integer", "description": "Career level (1-99)" },
+        "xp": { "type": "integer", "description": "Available career XP" },
+        "preferredTeam": { "type": "string", "description": "Preferred team short code" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "playerName", "careerRuns", "careerWickets", "matchesPlayed", "playerLevel", "xp", "preferredTeam", "createdAt", "updatedAt"]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Real-time head-to-head online cricket multiplayer room.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string", "description": "6-character uppercase room code" },
+        "hostUid": { "type": "string", "description": "Creator UID" },
+        "hostName": { "type": "string", "description": "Creator display name" },
+        "guestUid": { "type": "string", "description": "Challenger UID or empty string while waiting" },
+        "guestName": { "type": "string", "description": "Challenger display name" },
+        "participantUids": { "type": "array", "description": "Bounded array (1-2) of participant UIDs" },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "FINISHED"] },
+        "format": { "type": "string", "enum": ["T20", "ODI", "TEST"] },
+        "overs": { "type": "integer", "description": "Overs per side (1-20)" },
+        "turnUid": { "type": "string", "description": "Current turn UID" },
+        "hostScore": { "type": "integer" },
+        "hostWickets": { "type": "integer" },
+        "guestScore": { "type": "integer" },
+        "guestWickets": { "type": "integer" },
+        "ballsPlayed": { "type": "integer" },
+        "lastBallSummary": { "type": "string" },
+        "winnerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["roomCode", "hostUid", "hostName", "guestUid", "guestName", "participantUids", "status", "format", "overs", "turnUid", "hostScore", "hostWickets", "guestScore", "guestWickets", "ballsPlayed", "lastBallSummary", "winnerUid", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Authenticated global leaderboard ranking entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "runs": { "type": "integer" },
+        "wickets": { "type": "integer" },
+        "level": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "rating", "runs", "wickets", "level", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserCloudProfile" },
+      "description": "Owner-isolated cloud career profile."
+    },
+    "/matches/{roomCode}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Shared real-time multiplayer room for 2 participants."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Owner-writable global player rating board."
+    }
+  }
+}

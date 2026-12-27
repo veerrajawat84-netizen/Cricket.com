@@ -1,0 +1,6 @@
+{
+  "name": "Strike 3D Cricket",
+  "description": "Realistic landscape 3D cricket simulation with native OpenGL ES rendering, swipe batting, bowling physics, Hindi & English commentary, career mode, customization, offline play, and online multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
